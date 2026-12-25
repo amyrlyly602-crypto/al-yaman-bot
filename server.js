@@ -106,5 +106,66 @@ async function handleMsg(from, text, btnId) {
     if (s.step === 'router') { s.data.router = input; s.step = 'address'; writeDb(db); return sendText(from, 'أرسل *المنطقة والعنوان التفصيلي*:'); }
     if (s.step === 'address') {
       const id = 'YM-' + (1000 + db.tickets.length + 1);
-      db.tickets.unshift({ id, type: 'عميل جديد', ...s.data, address: input, status: 'جديد', time: fmtTime(Date.now()) });
+      db.tickets.unshift({ id, type: 'عميل جديد', ...s.data, address: input, status: 'جديد', time: 
+       delete db.sessions[from]; writeDb(db);
+      return sendText(from, `✅ تم تسجيل طلبك الجديد!\n• الرقم: *${id}*\n• الاسم: ${s.data.name}\n• الراوتر: ${s.data.router}\n• العنوان: ${input}`);
+    }
+  }
+
+  if (s && s.flow === 'maint') {
+    if (s.step === 'name') { s.data.name = input; s.step = 'address'; writeDb(db); return sendText(from, 'أرسل *عنوان البيت والمنطقة*:'); }
+    if (s.step === 'address') { s.data.address = input; s.step = 'phone'; writeDb(db); return sendText(from, 'أرسل *رقم الهاتف للتواصل*:'); }
+    if (s.step === 'phone') { s.data.phone = input; s.step = 'fault'; writeDb(db); return sendText(from, 'ما *نوع العطل وحالة لمبات الراوتر*؟'); }
+    if (s.step === 'fault') {
+      const id = 'MT-' + (2000 + db.tickets.length + 1);
+      db.tickets.unshift({ id, type: 'صيانة', ...s.data, fault: input, status: 'جديد', time: fmtTime(Date.now()) });
       delete db.sessions[from]; writeDb(db);
+      return sendText(from, `✅ تم تسجيل بلاغ الصيانة!\n• الرقم: *${id}*\n• الاشتراك: ${s.data.name}\n• العنوان: ${s.data.address}\n• العطل: ${input}\n\n💡 افصل الكهرباء عن الراوتر 30 ثانية وأعد تشغيله لحين التواصل معك.`);
+    }
+  }
+
+  if (s && s.flow === 'tech') {
+    if (s.step === 'techName') { s.data.techName = input; s.step = 'address'; writeDb(db); return sendText(from, 'أرسل *عنوان العميل أو رقم طلب الصيانة*:'); }
+    if (s.step === 'address') {
+      const trip = { id: 'TR-' + (4000 + db.trips.length + 1), techName: s.data.techName, address: input, startTs: Date.now(), endTs: null, from };
+      db.trips.unshift(trip); delete db.sessions[from]; writeDb(db);
+      return sendButtons(from, `⏱️ بدأ عداد الصيانة (${trip.id})\n• الفني: ${trip.techName}\n• العنوان: ${trip.address}\n• وقت الخروج: ${fmtTime(trip.startTs)}\n\nعند الانتهاء اضغط الزر أو أرسل *انتهاء*:`, [
+        { id: `finish_${trip.id}`, title: 'انتهاء من الصيانة' }
+      ]);
+    }
+  }
+
+  return sendButtons(from, 'أهلاً وسهلاً بك، معك *شركة اليمان* 🌟\nحالياً أنا مشغول، تفضل باختيار الخدمة المطلوبة:', [
+    { id: 'menu_new', title: 'عميل جديد / تركيب' },
+    { id: 'menu_maint', title: 'طلب صيانة' },
+    { id: 'menu_tech', title: 'خروج فني صيانة' }
+  ]);
+}
+
+app.get('/', (_req, res) => {
+  const db = readDb();
+  res.send(`<html dir="rtl" lang="ar"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>شركة اليمان - بوت واتساب</title></head><body style="font-family:sans-serif;max-width:720px;margin:24px auto;padding:16px"><h2>✅ خادم بوت واتساب لشركة اليمان يعمل الآن</h2><p>الطلبات المسجلة: <b>${db.tickets.length}</b> | رحلات الصيانة: <b>${db.trips.length}</b></p><p><a href="/api/state">عرض جميع البيانات (JSON)</a></p></body></html>`);
+});
+
+app.get('/api/state', (_req, res) => res.json(readDb()));
+
+app.get('/webhook', (req, res) => {
+  if (req.query['hub.mode'] === 'subscribe' && req.query['hub.verify_token'] === VERIFY_TOKEN) {
+    return res.status(200).send(req.query['hub.challenge']);
+  }
+  return res.sendStatus(403);
+});
+
+app.post('/webhook', async (req, res) => {
+  res.sendStatus(200);
+  try {
+    const msg = req.body?.entry?.[0]?.changes?.[0]?.value?.messages?.[0];
+    if (!msg) return;
+    const text = msg.text?.body || '';
+    const btnId = msg.interactive?.button_reply?.id || '';
+    await handleMsg(msg.from, text, btnId);
+  } catch (e) { console.error(e); }
+});
+
+app.listen(PORT, () => console.log('Al-Yaman Bot running on port', PORT));
+       
